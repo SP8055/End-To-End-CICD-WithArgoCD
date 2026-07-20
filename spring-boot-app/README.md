@@ -1,72 +1,258 @@
-# Spring Boot based Java web application
- 
-This is a simple Sprint Boot based Java application that can be built using Maven. Sprint Boot dependencies are handled using the pom.xml 
-at the root directory of the repository.
+# Spring Boot on EKS with Argo CD, Jenkins, Prometheus & Grafana
 
-This is a MVC architecture based application where controller returns a page with title and message attributes to the view.
+A comprehensive guide to deploying a Spring Boot application on Amazon EKS using Argo CD for GitOps, Jenkins for CI/CD, SonarQube for code quality, and monitoring with Prometheus & Grafana.
 
-## Execute the application locally and access it using your browser
+## 🚀 Solution Overview
 
-Checkout the repo and move to the directory
+This project demonstrates:
+- Building a Spring Boot application with Maven
+- Containerizing with Docker
+- Deploying on Amazon EKS cluster
+- Automating deployment with Jenkins CI/CD pipeline
+- Implementing GitOps with Argo CD
+- Code quality analysis with SonarQube
+- Monitoring cluster health with Prometheus & Grafana
 
-```
-git clone https://github.com/iam-veeramalla/Jenkins-Zero-To-Hero/java-maven-sonar-argocd-helm-k8s/sprint-boot-app
-cd java-maven-sonar-argocd-helm-k8s/sprint-boot-app
-```
+## 📋 Prerequisites
 
-Execute the Maven targets to generate the artifacts
+- AWS Account with appropriate permissions
+- Docker Hub account
+- GitHub account
+- Ubuntu/Linux environment
 
-```
-mvn clean package
-```
+## 🛠️ Complete Step-by-Step Implementation
 
-The above maven target stroes the artifacts to the `target` directory. You can either execute the artifact on your local machine
-(or) run it as a Docker container.
+```bash
+#############################################
+# STEP 1: Install Java, Git, Jenkins, and Docker
+#############################################
 
-** Note: To avoid issues with local setup, Java versions and other dependencies, I would recommend the docker way. **
+# Install Java
+sudo apt-get update
+sudo apt-get install -y openjdk-11-jdk
 
+# Install Git
+sudo apt-get install -y git
 
-### Execute locally (Java 11 needed) and access the application on http://localhost:8080
+# Install Jenkins
+curl -fsSL https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key | sudo tee /usr/share/keyrings/jenkins-keyring.asc > /dev/null
+echo deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/ | sudo tee /etc/apt/sources.list.d/jenkins.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y jenkins
+sudo systemctl start jenkins
+sudo systemctl enable jenkins
 
-```
-java -jar target/spring-boot-web.jar
-```
+# Install Docker
+sudo apt-get install -y docker.io
+sudo systemctl start docker
+sudo systemctl enable docker
+sudo usermod -aG docker $USER
+sudo usermod -aG docker jenkins
+sudo systemctl restart jenkins
 
-### The Docker way
+#############################################
+# STEP 2: Install AWS CLI, kubectl, and eksctl
+#############################################
 
-Build the Docker Image
+# Install AWS CLI
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+unzip awscliv2.zip
+sudo ./aws/install
+aws --version
 
-```
-docker build -t ultimate-cicd-pipeline:v1 .
-```
+# Install kubectl
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+chmod +x kubectl
+sudo mv kubectl /usr/local/bin/
+kubectl version --client
 
-```
-docker run -d -p 8010:8080 -t ultimate-cicd-pipeline:v1
-```
+# Install eksctl
+curl --silent --location "https://github.com/weaveworks/eksctl/releases/latest/download/eksctl_$(uname -s)_amd64.tar.gz" | tar xz -C /tmp
+sudo mv /tmp/eksctl /usr/local/bin
+eksctl version
 
-Hurray !! Access the application on `http://<ip-address>:8010`
+#############################################
+# STEP 3: Install Helm
+#############################################
 
+sudo apt-get install curl gpg apt-transport-https --yes
+curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey | gpg --dearmor | sudo tee /usr/share/keyrings/helm.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/helm.gpg] https://packages.buildkite.com/helm-linux/helm-debian/any/ any main" | sudo tee /etc/apt/sources.list.d/helm-stable-debian.list
+sudo apt-get update && sudo apt-get install helm bash-completion
+echo 'source <(helm completion bash)' >> ~/.bashrc
+echo 'alias h=helm' >> ~/.bashrc
+echo 'complete -F __start_helm h' >> ~/.bashrc
+source ~/.bashrc
 
-## Next Steps
+#############################################
+# STEP 4: Install SonarQube
+#############################################
 
-### Configure a Sonar Server locally
+# Pull and run SonarQube container
+docker run -d --name sonarqube \
+  -p 9000:9000 \
+  -p 9092:9092 \
+  -e SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true \
+  sonarqube:latest
 
-```
-System Requirements
-Java 17+ (Oracle JDK, OpenJDK, or AdoptOpenJDK)
-Hardware Recommendations:
-   Minimum 2 GB RAM
-   2 CPU cores
-sudo apt update && sudo apt install unzip -y
-adduser sonarqube
-wget https://binaries.sonarsource.com/Distribution/sonarqube/sonarqube-10.4.1.88267.zip
-unzip *
-chown -R sonarqube:sonarqube /opt/sonarqube
-chmod -R 775 /opt/sonarqube
-cd /opt/sonarqube/bin/linux-x86-64
-./sonar.sh start
-```
+# Wait for SonarQube to start (about 2-3 minutes)
+echo "Waiting for SonarQube to start..."
+sleep 180
 
-Hurray !! Now you can access the `SonarQube Server` on `http://<ip-address>:9000` 
+# Check if SonarQube is running
+docker ps | grep sonarqube
 
+# SonarQube will be available at: http://<your-server-ip>:9000
+# Default credentials: admin/admin
 
+# Access SonarQube UI and:
+# 1. Login with admin/admin
+# 2. Reset password
+# 3. Generate a token (save it for Jenkins)
+# 4. In Jenkins, add credentials:
+#    - Type: Secret text
+#    - ID: sonarqube
+#    - Secret: Your SonarQube token
+
+#############################################
+# STEP 5: Configure Jenkins
+#############################################
+
+# Get Jenkins initial password
+sudo cat /var/lib/jenkins/secrets/initialAdminPassword
+
+# Access Jenkins at http://<your-server-ip>:8080
+# Install suggested plugins
+# Additionally install: SonarQube Scanner plugin
+
+# Create admin user
+# Add credentials in Jenkins:
+#   - docker-cred: Docker Hub username and access token (Read/Write scope)
+#   - github-cred: GitHub Personal Access Token (repo permissions)
+#   - sonarqube: SonarQube authentication token (Secret text)
+
+# Configure SonarQube in Jenkins:
+# 1. Go to Manage Jenkins > Configure System
+# 2. Find SonarQube servers section
+# 3. Add SonarQube server
+# 4. Name: sonarqube-server
+# 5. Server URL: http://<your-server-ip>:9000
+# 6. Server authentication token: Select sonarqube credential
+
+#############################################
+# STEP 6: Configure AWS CLI
+#############################################
+
+aws configure
+# Provide:
+# - Access Key ID
+# - Secret Access Key
+# - Region (e.g., ap-south-1)
+# - Output format (json)
+
+#############################################
+# STEP 7: Create EKS Cluster and Nodegroup
+#############################################
+
+# Create EKS cluster without nodegroup
+eksctl create cluster --name my-cluster --region ap-south-1 --version 1.33 --without-nodegroup
+
+# Create nodegroup
+eksctl create nodegroup --cluster my-cluster --name my-nodes-ng --nodes 3 --nodes-min 3 --nodes-max 6 --node-type t3.medium
+
+# Update kubeconfig
+aws eks update-kubeconfig --name my-cluster --region ap-south-1
+
+# Associate IAM OIDC Provider
+eksctl utils associate-iam-oidc-provider --cluster my-cluster --approve
+
+# Create IAM Policy for AWS Load Balancer Controller
+curl -O https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v2.13.3/docs/install/iam_policy.json
+aws iam create-policy --policy-name AWSLoadBalancerControllerIAMPolicy --policy-document file://iam_policy.json
+
+# Create Service Account
+eksctl create iamserviceaccount \
+  --cluster=my-cluster \
+  --namespace=kube-system \
+  --name=aws-load-balancer-controller \
+  --attach-policy-arn=arn:aws:iam::<ACCOUNT_ID>:policy/AWSLoadBalancerControllerIAMPolicy \
+  --override-existing-serviceaccounts \
+  --region ap-south-1 \
+  --approve
+
+# Install AWS Load Balancer Controller
+helm repo add eks https://aws.github.io/eks-charts
+helm repo update eks
+helm install aws-load-balancer-controller eks/aws-load-balancer-controller -n kube-system \
+  --set clusterName=my-cluster \
+  --set serviceAccount.create=false \
+  --set serviceAccount.name=aws-load-balancer-controller \
+  --set region=ap-south-1 \
+  --version 1.13.3
+
+# Verify installation
+kubectl get deployment -n kube-system aws-load-balancer-controller
+
+#############################################
+# STEP 8: Install Monitoring Stack (Prometheus & Grafana)
+#############################################
+
+# Add Prometheus Helm repo
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+kubectl create namespace prometheus
+helm install stable prometheus-community/kube-prometheus-stack -n prometheus
+
+# Check pods and services
+kubectl get pods -n prometheus
+kubectl get svc -n prometheus
+
+# Get Grafana admin password
+kubectl get secret -n prometheus stable-grafana -o jsonpath="{.data.admin-password}" | base64 --decode
+
+# Grafana Login Credentials:
+# Username: admin
+# Password: (output from above command)
+
+# Recommended Grafana Dashboards:
+# - Kubernetes Monitoring Dashboard (12740)
+# - Node Exporter (1860)
+# - Kubernetes / Views / Namespace (15758)
+
+#############################################
+# STEP 9: Install Argo CD
+#############################################
+
+# Add Argo Helm repo
+helm repo add argo https://argoproj.github.io/argo-helm
+helm repo update
+kubectl create namespace argocd
+
+# Install Argo CD
+helm install argocd argo/argo-cd --namespace argocd
+
+# Check installation
+kubectl get all -n argocd
+
+# Patch service to LoadBalancer
+kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "LoadBalancer"}}'
+
+# Get Argo CD LoadBalancer URL
+kubectl get svc argocd-server -n argocd -o json | jq --raw-output '.status.loadBalancer.ingress[0].hostname'
+
+# Get Argo CD admin password
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+
+# Argo CD Login Credentials:
+# Username: admin
+# Password: (output from above command)
+
+#############################################
+# STEP 10: Cleanup (Delete all resources)
+#############################################
+
+# Delete EKS cluster
+eksctl delete cluster --name my-cluster --region ap-south-1
+
+# Stop and remove SonarQube container
+docker stop sonarqube
+docker rm sonarqube
