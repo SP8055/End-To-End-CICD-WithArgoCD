@@ -12,7 +12,7 @@ RUN mvn clean package -DskipTests
 
 #Second stage
 
-FROM eclipse-temurn:11-jre-jammy
+FROM eclipse-temurin:11-jre-jammy
 WORKDIR /app
 
 COPY --from=build /build/target/spring-boot-web.jar /app/app.jar

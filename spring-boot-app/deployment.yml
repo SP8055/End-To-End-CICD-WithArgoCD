@@ -1,4 +1,4 @@
-apiVersion: apps/V1
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: spring-boot-app
@@ -7,7 +7,7 @@ metadata:
 spec:
   replicas: 2
   selector:
-    matchlabels:
+    matchLabels:
       app: spring-boot-app
   template:
     metadata:
@@ -18,4 +18,4 @@ spec:
         - name: spring-boot-app
           image: gsreeram123/ultimate-cicd:replaceImageTag
           ports:
-        - containerPort: 8080
+            - containerPort: 8080
